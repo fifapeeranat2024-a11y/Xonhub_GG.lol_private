@@ -1,0 +1,167 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local Camera = workspace.CurrentCamera
+
+-- 🗺 Map ID Check
+if game.PlaceId ~= 112991321701637 then return end
+
+local Config = {
+    Enabled = false,
+    TargetPart = "Head",
+    Prediction = 0.15,
+    ESP_Enabled = true -- เปิด/ปิด ESP
+}
+
+local LockedTarget = nil
+
+-- === ระบบ ESP (มองทะลุ) ===
+local function CreateESP(plr)
+    local Box = Drawing.new("Square")
+    Box.Visible = false
+    Box.Color = Color3.fromRGB(255, 255, 255)
+    Box.Thickness = 1
+    Box.Transparency = 1
+    Box.Filled = false
+
+    local Name = Drawing.new("Text")
+    Name.Visible = false
+    Name.Color = Color3.fromRGB(255, 255, 255)
+    Name.Size = 16
+    Name.Center = true
+    Name.Outline = true
+
+    local function Update()
+        local Connection
+        Connection = RunService.RenderStepped:Connect(function()
+            if Config.ESP_Enabled and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 then
+                local Root = plr.Character.HumanoidRootPart
+                local Pos, OnScreen = Camera:WorldToViewportPoint(Root.Position)
+
+                if OnScreen then
+                    -- คำนวณขนาดกล่องตามระยะห่าง
+                    local Size = (Camera:WorldToViewportPoint(Root.Position - Vector3.new(0, 3, 0)).Y - Camera:WorldToViewportPoint(Root.Position + Vector3.new(0, 2.6, 0)).Y)
+                    Box.Size = Vector2.new(Size * 1.5, Size)
+                    Box.Position = Vector2.new(Pos.X - Box.Size.X / 2, Pos.Y - Box.Size.Y / 2)
+                    
+                    -- เปลี่ยนสีกรอบถ้าเป็นเป้าหมายที่ล็อก
+                    if LockedTarget == plr then
+                        Box.Color = Color3.fromRGB(255, 0, 0)
+                        Box.Thickness = 2
+                        Name.Color = Color3.fromRGB(255, 0, 0)
+                    else
+                        Box.Color = Color3.fromRGB(255, 255, 255)
+                        Box.Thickness = 1
+                        Name.Color = Color3.fromRGB(255, 255, 255)
+                    end
+
+                    Name.Text = plr.DisplayName
+                    Name.Position = Vector2.new(Pos.X, Pos.Y - Box.Size.Y / 2 - 20)
+
+                    Box.Visible = true
+                    Name.Visible = true
+                else
+                    Box.Visible = false
+                    Name.Visible = false
+                end
+            else
+                Box.Visible = false
+                Name.Visible = false
+                if not plr.Parent then
+                    Box:Remove()
+                    Name:Remove()
+                    Connection:Disconnect()
+                end
+            end
+        end)
+    end
+    coroutine.wrap(Update)()
+end
+
+-- เพิ่ม ESP ให้ทุกคนที่เข้ามาใหม่
+for _, player in pairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then CreateESP(player) end
+end
+Players.PlayerAdded:Connect(function(player)
+    if player ~= LocalPlayer then CreateESP(player) end
+end)
+
+-- === ระบบหาเป้าและ Silent Aim (จาก V.18) ===
+local function GetPlayerUnderMouse()
+    local Closest = nil
+    local ShortestDist = 100
+    local Center = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+
+    for _, v in pairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild(Config.TargetPart) then
+            local Hum = v.Character.Humanoid
+            if Hum and Hum.Health > 0 then
+                local Pos, OnScreen = Camera:WorldToViewportPoint(v.Character[Config.TargetPart].Position)
+                if OnScreen then
+                    local Mag = (Vector2.new(Pos.X, Pos.Y) - Center).Magnitude
+                    if Mag < ShortestDist then
+                        ShortestDist = Mag
+                        Closest = v
+                    end
+                end
+            end
+        end
+    end
+    return Closest
+end
+
+local mt = getrawmetatable(game)
+local oldIndex = mt.__index
+setreadonly(mt, false)
+mt.__index = newcclosure(function(self, index)
+    if Config.Enabled and not checkcaller() and self == Mouse and (index == "Hit" or index == "Target") then
+        if LockedTarget and LockedTarget.Character and LockedTarget.Character:FindFirstChild(Config.TargetPart) then
+            local Part = LockedTarget.Character[Config.TargetPart]
+            local Root = LockedTarget.Character:FindFirstChild("HumanoidRootPart")
+            if Part and Root and LockedTarget.Character.Humanoid.Health > 0 then
+                local PredictedPos = Part.Position + (Root.AssemblyLinearVelocity * Config.Prediction)
+                if index == "Hit" then return CFrame.new(PredictedPos) end
+                if index == "Target" then return Part end
+            end
+        end
+    end
+    return oldIndex(self, index)
+end)
+setreadonly(mt, true)
+
+-- === UI Control ===
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local LockBtn = Instance.new("TextButton")
+LockBtn.Parent = ScreenGui
+LockBtn.Size = UDim2.new(0, 160, 0, 50)
+LockBtn.Position = UDim2.new(0.5, -80, 0.8, 0)
+LockBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+LockBtn.Text = "SELECT TARGET"
+LockBtn.TextColor3 = Color3.new(1, 1, 1)
+LockBtn.TextScaled = true
+
+LockBtn.MouseButton1Click:Connect(function()
+    if LockedTarget then
+        LockedTarget = nil
+        Config.Enabled = false
+        LockBtn.Text = "SELECT TARGET"
+        LockBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    else
+        local found = GetPlayerUnderMouse()
+        if found then
+            LockedTarget = found
+            Config.Enabled = true
+            LockBtn.Text = "LOCKED: " .. found.DisplayName
+            LockBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+        else
+            LockBtn.Text = "NO ONE NEAR"
+            task.wait(0.5)
+            LockBtn.Text = "SELECT TARGET"
+        end
+    end
+end)
+
