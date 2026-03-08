@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 local Camera = workspace.CurrentCamera
@@ -11,7 +12,7 @@ local Config = {
     Enabled = false,
     TargetPart = "Head",
     Prediction = 0.15,
-    ESP_Enabled = true -- เปิด/ปิด ESP
+    ESP_Enabled = true
 }
 
 local LockedTarget = nil
@@ -40,12 +41,10 @@ local function CreateESP(plr)
                 local Pos, OnScreen = Camera:WorldToViewportPoint(Root.Position)
 
                 if OnScreen then
-                    -- คำนวณขนาดกล่องตามระยะห่าง
                     local Size = (Camera:WorldToViewportPoint(Root.Position - Vector3.new(0, 3, 0)).Y - Camera:WorldToViewportPoint(Root.Position + Vector3.new(0, 2.6, 0)).Y)
                     Box.Size = Vector2.new(Size * 1.5, Size)
                     Box.Position = Vector2.new(Pos.X - Box.Size.X / 2, Pos.Y - Box.Size.Y / 2)
                     
-                    -- เปลี่ยนสีกรอบถ้าเป็นเป้าหมายที่ล็อก
                     if LockedTarget == plr then
                         Box.Color = Color3.fromRGB(255, 0, 0)
                         Box.Thickness = 2
@@ -79,7 +78,6 @@ local function CreateESP(plr)
     coroutine.wrap(Update)()
 end
 
--- เพิ่ม ESP ให้ทุกคนที่เข้ามาใหม่
 for _, player in pairs(Players:GetPlayers()) do
     if player ~= LocalPlayer then CreateESP(player) end
 end
@@ -87,7 +85,7 @@ Players.PlayerAdded:Connect(function(player)
     if player ~= LocalPlayer then CreateESP(player) end
 end)
 
--- === ระบบหาเป้าและ Silent Aim (จาก V.18) ===
+-- === ระบบหาเป้าและ Silent Aim ===
 local function GetPlayerUnderMouse()
     local Closest = nil
     local ShortestDist = 100
@@ -130,7 +128,7 @@ mt.__index = newcclosure(function(self, index)
 end)
 setreadonly(mt, true)
 
--- === UI Control ===
+-- === UI Control (ระบบลากปุ่มสำหรับมือถือ) ===
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 ScreenGui.ResetOnSpawn = false
@@ -143,7 +141,46 @@ LockBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
 LockBtn.Text = "SELECT TARGET"
 LockBtn.TextColor3 = Color3.new(1, 1, 1)
 LockBtn.TextScaled = true
+LockBtn.ZIndex = 10
 
+-- ฟังก์ชันทำให้ปุ่มลากได้ (Custom Draggable)
+local dragging
+local dragInput
+local dragStart
+local startPos
+
+local function update(input)
+    local delta = input.Position - dragStart
+    LockBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+LockBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = LockBtn.Position
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+LockBtn.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        update(input)
+    end
+end)
+
+-- ปุ่มคลิกทำงาน
 LockBtn.MouseButton1Click:Connect(function()
     if LockedTarget then
         LockedTarget = nil
@@ -164,4 +201,3 @@ LockBtn.MouseButton1Click:Connect(function()
         end
     end
 end)
-
